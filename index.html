@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Everything stays on the device: the page loads nothing from elsewhere and sends nothing. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; media-src blob: data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Film notes</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <b id="film">–</b>
+  <span class="actions">
+    <button id="lang" aria-label="Language">EN</button>
+    <button id="newAudio" data-t="newAudio" hidden></button>
+    <button id="otherVideo" data-t="otherVideo" hidden></button>
+    <button id="send" class="primary" data-t="send" hidden></button>
+  </span>
+</header>
+
+<section id="start">
+  <label><span data-t="name"></span><input id="name" maxlength="40" autocomplete="name"></label>
+  <button id="pickVideo" class="primary" data-t="loadVideo"></button>
+  <button id="openNotes" data-t="openNotes"></button>
+  <p class="dim" data-t="private"></p>
+</section>
+
+<main id="work" hidden>
+  <div id="left">
+    <div id="stage">
+      <video id="video" playsinline preload="auto"></video>
+      <canvas id="ink"></canvas>
+      <output id="burn"></output>
+    </div>
+    <div id="timeline" role="slider" tabindex="0">
+      <div id="line"></div>
+      <div id="range" hidden><b data-end="0"></b><b data-end="1"></b></div>
+      <div id="marks"></div>
+      <div id="head"></div>
+    </div>
+    <div id="controls">
+      <button id="play" aria-label="Play">▶</button>
+      <button id="back" aria-label="-5 s">↺5</button>
+      <button id="fwd" aria-label="+5 s">5↻</button>
+      <button id="prevFrame" aria-label="-1 frame">◀</button>
+      <button id="nextFrame" aria-label="+1 frame">▶▏</button>
+      <span id="clock" class="dim"></span>
+      <details id="settings">
+        <summary data-t="timecode"></summary>
+        <label><span data-t="startTc"></span><input id="startTc" value="01:00:00:00"></label>
+        <label><span data-t="fps"></span><select id="fps"><option>24</option><option selected>25</option><option>30</option></select></label>
+      </details>
+    </div>
+    <div id="composer">
+      <span id="when" class="tc"></span>
+      <textarea id="text" rows="2" maxlength="2000"></textarea>
+      <div class="row">
+        <button id="draw" data-t="draw" aria-pressed="false"></button>
+        <span id="colors" hidden></span>
+        <button id="mic" data-t="talk" aria-pressed="false"></button>
+        <span id="pending" class="dim"></span>
+        <button id="clear" data-t="clear"></button>
+        <button id="add" class="primary" data-t="add"></button>
+      </div>
+    </div>
+  </div>
+  <aside>
+    <h2 id="count"></h2>
+    <ol id="list"></ol>
+  </aside>
+</main>
+<p id="message" role="status"></p>
+
+<input type="file" id="videoFile" accept="video/*" hidden>
+<input type="file" id="audioFile" accept="audio/*" hidden>
+<input type="file" id="notesFile" accept=".json,application/json" hidden>
+<script src="app.js"></script>
+</body>
+</html>
