@@ -5,19 +5,19 @@
 const TEXT = {
   it: { name: "Il tuo nome", loadVideo: "Carica il video", otherVideo: "Altro video", newAudio: "Carica audio nuovo", openNotes: "Apri note salvate",
     send: "Manda le note", private: "Video, audio e note restano su questo dispositivo.", timecode: "Timecode", startTc: "Il video comincia a", fps: "Fotogrammi al secondo",
-    draw: "✎ Disegna", talk: "🎤 Parla", stop: "■ Ferma", clear: "Annulla", add: "Metti nota", write: "Scrivi una nota…", notes: "Note ({n})", none: "Ancora nessuna nota.",
+    draw: "✎ Disegna", talk: "🎤 Parla", stop: "■ Ferma", clear: "Annulla", add: "Metti nota", save: "Salva la modifica", savedApart: "La nota era cambiata o tolta altrove: la modifica è salvata come nota nuova.", edit: "Modifica", todo: "Solo da fare", print: "Stampa", everyone: "Tutti", hidden: "Nessuna nota con questo filtro.", newSound: "Audio: nuovo", oldSound: "Audio: originale", write: "Scrivi una nota…", notes: "Note ({n})", none: "Ancora nessuna nota.",
     voice: "voce", drawing: "disegno", show: "Mostra il disegno", remove: "Togli", removeAsk: "Togliere questa nota?", done: "✓ fatta", needName: "Scrivi prima il tuo nome.",
     empty: "Scrivi, parla o disegna qualcosa.", noMic: "Il microfono non è disponibile.", badVideo: "Questo video non si può leggere qui: chiedi il file preparato per te (.mp4).",
-    badAudio: "Questo audio non si può leggere.", audioOn: "Audio nuovo: {name}", badNotes: "Questo non è un file di note.", loaded: "Note nuove aperte: {n}.",
+    badAudio: "Questo audio non si può leggere.", audioOn: "Audio nuovo: {name}", badNotes: "Questo non è un file di note.", loaded: "Note nuove aperte: {n}.", nowDone: "Note segnate come fatte: {n}.",
     saved: "File delle note salvato: {name}. Mandalo al montatore del suono.", noStore: "Su questo dispositivo le note non si conservano da sole: salva il file prima di chiudere.",
     fromVideo: "Prima carica il video.", dropAsk: "C'è una nota non ancora inviata: buttarla via?", addFirst: "C'è una nota non finita: premi «Metti nota» o «Annulla», poi mandale.",
     otherFilm: "Queste note sono di «{name}», non di questo video. Aggiungerle lo stesso?", badTc: "Scrivi il timecode così: 01:00:00:00." },
   en: { name: "Your name", loadVideo: "Load the video", otherVideo: "Another video", newAudio: "Load new audio", openNotes: "Open saved notes",
     send: "Send the notes", private: "Video, audio and notes stay on this device.", timecode: "Timecode", startTc: "The video starts at", fps: "Frames per second",
-    draw: "✎ Draw", talk: "🎤 Talk", stop: "■ Stop", clear: "Cancel", add: "Add note", write: "Write a note…", notes: "Notes ({n})", none: "No notes yet.",
+    draw: "✎ Draw", talk: "🎤 Talk", stop: "■ Stop", clear: "Cancel", add: "Add note", save: "Save the change", savedApart: "The note was changed or removed elsewhere: your change is saved as a new note.", edit: "Edit", todo: "To do only", print: "Print", everyone: "Everyone", hidden: "No note with this filter.", newSound: "Audio: new", oldSound: "Audio: original", write: "Write a note…", notes: "Notes ({n})", none: "No notes yet.",
     voice: "voice", drawing: "drawing", show: "Show the drawing", remove: "Remove", removeAsk: "Remove this note?", done: "✓ done", needName: "Write your name first.",
     empty: "Write, talk or draw something.", noMic: "The microphone is not available.", badVideo: "This video cannot be read here: ask for the file prepared for you (.mp4).",
-    badAudio: "This audio cannot be read.", audioOn: "New audio: {name}", badNotes: "This is not a file of notes.", loaded: "New notes opened: {n}.",
+    badAudio: "This audio cannot be read.", audioOn: "New audio: {name}", badNotes: "This is not a file of notes.", loaded: "New notes opened: {n}.", nowDone: "Notes marked as done: {n}.",
     saved: "Notes file saved: {name}. Send it to the sound editor.", noStore: "On this device the notes are not kept by themselves: save the file before closing.",
     fromVideo: "Load the video first.", dropAsk: "A note is not added yet: throw it away?", addFirst: "A note is not finished: press «Add note» or «Cancel», then send.",
     otherFilm: "These notes are of «{name}», not of this video. Add them anyway?", badTc: "Write the timecode like this: 01:00:00:00." },
@@ -43,7 +43,7 @@ const store = {
   get(key) { try { return localStorage.getItem(key); } catch (_) { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); return true; } catch (_) { return false; } },
 };
-let key = "", removed = new Set(), unsaved = false;
+let key = "", removed = new Set(), revived = new Set(), unsaved = false;
 const openDB = () => new Promise((ok, no) => {
   const q = indexedDB.open("film-notes", 1);
   q.onupgradeneeded = () => q.result.createObjectStore("films");
@@ -63,19 +63,19 @@ async function keep() {
       const q = films.get(forKey);
       q.onsuccess = () => {
         const old = q.result || {};
-        for (const id of old.removed || []) gone.add(id);
+        for (const id of old.removed || []) if (!revived.has(id)) gone.add(id);
         const have = new Map(mine.map((n) => [n.id, n]));
         for (const n of (old.notes || []).map(clean)) {
           if (!n) continue;
           const here = have.get(n.id);
           if (!here) mine.push(n);
-          else if (n.done) here.done = true;
+          else take(here, n);
         }
         for (let i = mine.length - 1; i >= 0; i--) if (gone.has(mine[i].id)) mine.splice(i, 1);
         mine.sort((a, b) => a.in - b.in);
         films.put({ notes: mine, removed: [...gone] }, forKey);
       };
-      tx.oncomplete = ok;
+      tx.oncomplete = () => { for (const n of mine) revived.delete(n.id); ok(); };
       tx.onerror = tx.onabort = () => no(tx.error);
     });
     db.close();
@@ -103,9 +103,24 @@ const length = () => Number.isFinite(video.duration) ? video.duration : 0;
 const percent = (s) => length() ? Math.min(100, 100 * s / length()) + "%" : "0%";
 
 // ---------- video and audio together ----------
+let muted = false, useNew = true;
+// With a new audio one of the two is heard: both run, to compare at once.
+function sound() {
+  video.muted = muted || (!!audioURL && useNew);
+  audio.muted = muted || !useNew;
+  $("which").hidden = !audioURL;
+  $("which").textContent = t(useNew ? "newSound" : "oldSound");
+  $("sound").textContent = muted ? "🔇" : "🔊";
+  $("sound").setAttribute("aria-pressed", String(muted));
+}
+// The default rate too: loading another file goes back to it.
+function speed(rate) {
+  for (const m of [video, audio]) m.defaultPlaybackRate = m.playbackRate = rate;
+  $("speed").textContent = rate + "×";
+}
 function follow() {
   if (!audioURL) return;
-  if (Math.abs(audio.currentTime - video.currentTime) > 0.12) audio.currentTime = video.currentTime;
+  if (Math.abs(audio.currentTime - video.currentTime) > 0.12 * Math.max(1, video.playbackRate)) audio.currentTime = video.currentTime;
 }
 function play() {
   if (video.paused) {
@@ -126,7 +141,7 @@ video.addEventListener("loadedmetadata", () => {
   list();
 });
 video.addEventListener("error", () => { if (videoURL) say(t("badVideo")); });
-audio.addEventListener("error", () => { if (audioURL) { say(t("badAudio")); audioURL = ""; video.muted = false; } });
+audio.addEventListener("error", () => { if (audioURL) { say(t("badAudio")); audioURL = ""; sound(); } });
 
 function seek(s) { video.currentTime = Math.max(0, Math.min(length(), s)); }
 
@@ -135,7 +150,7 @@ function update() {
   $("burn").textContent = timecode(now);
   $("clock").textContent = timecode(now) + " / " + timecode(length());
   $("head").style.left = percent(now);
-  $("when").textContent = range ? span(range) : timecode(now);
+  $("when").textContent = range ? span(range) : editing && !retimed ? span(editing) : timecode(now);
   $("range").hidden = !range;
   if (range) {
     $("range").style.left = percent(range.in);
@@ -163,6 +178,7 @@ timeline.addEventListener("pointermove", (e) => {
   if (!drag) return;
   if (!drag.moved && Math.abs(e.clientX - drag.x) < 6) return;
   drag.moved = true;
+  retimed = true;
   const p = at(e);
   range = { in: Math.min(drag.fixed, p), out: Math.max(drag.fixed, p) };
   seek(p);
@@ -170,8 +186,10 @@ timeline.addEventListener("pointermove", (e) => {
 });
 const release = () => {
   if (!drag) return;
-  if (!drag.moved) range = null;
-  else if (range) seek(range.in);
+  if (!drag.moved) {
+    retimed = false;
+    range = editing && editing.out > editing.in ? { in: editing.in, out: editing.out } : null;
+  } else if (range) seek(range.in);
   drag = null;
   update();
 };
@@ -189,7 +207,10 @@ function stopDrawing(erase) {
 function toggleDrawing() {
   if (drawing) return stopDrawing(false);
   video.pause();
-  if (!strokes) pen.clearRect(0, 0, ink.width, ink.height);
+  if (!strokes) {
+    pen.clearRect(0, 0, ink.width, ink.height);
+    if (editing && editing.drawing) showDrawing(editing); // new lines go on top
+  }
   drawing = true;
   ink.classList.add("on");
   $("draw").setAttribute("aria-pressed", "true");
@@ -252,8 +273,21 @@ async function talk() {
 }
 
 // ---------- notes ----------
-let strokeAt = 0, addAfter = false;
-const draft = () => !!($("text").value.trim() || voice || strokes || recorder);
+let strokeAt = 0, addAfter = false, editing = null, retimed = false, openedStamp = "", saving = false;
+const draft = () => !!(editing || $("text").value.trim() || voice || strokes || recorder);
+function addLabel() {
+  $("add").dataset.t = editing ? "save" : "add";
+  $("add").textContent = t($("add").dataset.t);
+}
+// take brings in another copy of a note: a later edit replaces it whole, the
+// same version only adds «done».
+function take(here, other) {
+  const a = other.edited || "", b = here.edited || "";
+  if (a > b) {
+    for (const k of Object.keys(here)) delete here[k];
+    Object.assign(here, other);
+  } else if (a === b && other.done) here.done = true;
+}
 // drop asks before something not yet added is thrown away.
 const drop = () => !draft() || confirm(t("dropAsk"));
 function throwAway() {
@@ -267,12 +301,16 @@ function reset() {
   voice = "";
   range = null;
   strokes = false;
+  editing = null;
+  retimed = false;
+  addLabel();
   stopDrawing(true);
   $("pending").textContent = "";
   update();
 }
-function add() {
+async function add() {
   if (recorder) { addAfter = true; return recorder.stop(); }
+  if (saving) return;
   let name = $("name").value.trim();
   if (!name) {
     name = (prompt(t("name")) || "").trim().slice(0, 40);
@@ -280,17 +318,53 @@ function add() {
     $("name").value = name;
     store.set("name", name);
   }
-  const text = $("text").value.trim();
-  if (!text && !voice && !strokes) return say(t("empty"));
+  const old = editing, text = $("text").value.trim(), sound_ = voice || (old && old.audio) || "";
+  const picture = strokes ? ink.toDataURL("image/png") : (old && old.drawing) || "";
+  if (!text && !sound_ && !picture) return say(t("empty"));
+  // Edited, a note keeps its time unless a new range was dragged, or it is a
+  // point that had no drawing and gets one on another frame.
+  let time = range;
+  if (old && !retimed) time = strokes && !old.drawing && !(old.out > old.in) ? null : old;
   const now = strokes ? strokeAt : video.currentTime;
-  const n = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), author: name, in: range ? range.in : now, out: range ? range.out : now, text, created: new Date().toISOString() };
-  if (voice) n.audio = voice;
-  if (strokes) n.drawing = ink.toDataURL("image/png");
-  notes.push(n);
+  const newID = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const n = { id: newID(), author: name, in: time ? time.in : now, out: time ? time.out : now, text, created: new Date().toISOString() };
+  if (sound_) n.audio = sound_;
+  if (picture) n.drawing = picture;
+  let apart = false;
+  if (old) {
+    saving = true;
+    await keep(); // what another tab did in the meantime
+    saving = false;
+    // Removed or changed elsewhere: both are kept, this one as a new note.
+    apart = !notes.includes(old) || (old.edited || "") !== openedStamp;
+    Object.assign(n, { author: old.author, edited: new Date().toISOString() });
+    if (!apart) {
+      Object.assign(n, { id: old.id, created: old.created });
+      for (const k of ["done", "audio", "drawing"]) delete old[k];
+      Object.assign(old, n);
+    }
+  }
+  if (!old || apart) notes.push(n);
+  // What was just written is seen, whatever the filter.
+  $("who").value = "";
+  $("todo").checked = false;
   notes.sort((a, b) => a.in - b.in);
   keep();
   reset();
   list();
+  if (apart) say(t("savedApart"));
+}
+function edit(n) {
+  if (!drop()) return;
+  throwAway();
+  open(n);
+  editing = n;
+  openedStamp = n.edited || "";
+  $("text").value = n.text;
+  $("pending").textContent = n.audio ? "🎤 ✓" : "";
+  addLabel();
+  $("text").focus();
+  update();
 }
 function showDrawing(n) {
   const img = new Image();
@@ -299,10 +373,15 @@ function showDrawing(n) {
 }
 function open(n) {
   video.pause();
-  if (strokes && !confirm(t("dropAsk"))) return;
+  // Going to another note would move the one being edited.
+  if (editing && editing !== n) {
+    if (!drop()) return;
+    throwAway();
+  } else if (strokes && !confirm(t("dropAsk"))) return;
   strokes = false;
   stopDrawing(true);
   pen.clearRect(0, 0, ink.width, ink.height);
+  retimed = false;
   range = n.out > n.in ? { in: n.in, out: n.out } : null;
   seek(n.in);
   if (n.drawing) showDrawing(n);
@@ -314,18 +393,33 @@ const make = (tag, props, ...children) => {
   e.append(...children);
   return e;
 };
+// The names in the filter follow the notes; the choice stays.
+function filtered() {
+  const chosen = $("who").value, names = [...new Set(notes.map((n) => n.author))].sort();
+  $("who").replaceChildren(make("option", { value: "" }, t("everyone")), ...names.map((a) => make("option", { value: a }, a)));
+  $("who").value = names.includes(chosen) ? chosen : "";
+  return notes.filter((n) => (!$("who").value || n.author === $("who").value) && !($("todo").checked && n.done));
+}
 function list() {
+  const shown = filtered();
+  $("filters").hidden = !notes.length;
   $("count").textContent = t("notes", { n: notes.length });
   $("send").hidden = !notes.length || $("work").hidden;
-  $("list").replaceChildren(...notes.map((n, i) => {
+  $("list").replaceChildren(...shown.map((n) => {
+    const i = notes.indexOf(n); // the number does not change with the filter
     const body = make("div", { className: "body" }, make("b", {}, n.author), make("span", { className: "dim" }, " #" + (i + 1) + (n.done ? " · " + t("done") : "")),
       make("br", {}), make("button", { className: "tc", onclick: () => open(n) }, span(n)));
     if (n.text) body.append(make("p", {}, n.text));
     if (n.audio) body.append(make("audio", { controls: true, src: n.audio, preload: "none", ariaLabel: t("voice") }));
-    if (n.drawing) body.append(make("button", { className: "small", onclick: () => open(n) }, "✎ " + t("show")), " ");
+    if (n.audio) body.append(make("p", { className: "print" }, "🎤 " + t("voice")));
+    if (n.drawing) body.append(make("img", { className: "print", src: n.drawing, alt: t("drawing") }),
+      make("button", { className: "small", onclick: () => open(n) }, "✎ " + t("show")), " ");
+    body.append(make("button", { className: "small", onclick: () => edit(n) }, t("edit")), " ");
     body.append(make("button", { className: "small", onclick: () => {
       if (!confirm(t("removeAsk"))) return;
+      if (editing === n) throwAway();
       removed.add(n.id);
+      revived.delete(n.id);
       notes.splice(notes.indexOf(n), 1);
       keep();
       list();
@@ -334,8 +428,8 @@ function list() {
     li.dataset.id = n.id;
     return li;
   }));
-  if (!notes.length) $("list").append(make("li", { className: "dim" }, t("none")));
-  $("marks").replaceChildren(...(length() ? notes : []).map((n) => {
+  if (!shown.length) $("list").append(make("li", { className: "dim" }, t(notes.length ? "hidden" : "none")));
+  $("marks").replaceChildren(...(length() ? shown : []).map((n) => {
     const b = make("button", { title: span(n), onclick: () => open(n) }, (n.author[0] || "?").toUpperCase());
     b.style.left = percent(n.in);
     return b;
@@ -353,9 +447,10 @@ function clean(n) {
   if (data(n.audio, /^data:audio\/[\w.+-]+(;codecs=[\w."', -]+)?;base64,[A-Za-z0-9+/=]*$/)) out.audio = n.audio;
   if (data(n.drawing, /^data:image\/png;base64,[A-Za-z0-9+/=]*$/)) out.drawing = n.drawing;
   if (n.done === true) out.done = true;
+  if (str(n.edited)) out.edited = n.edited.slice(0, 30);
   return out;
 }
-// merge adds what is new; of a note already here only «done» is taken.
+// merge adds what is new; of a note already here a later edit or «done».
 function merge(incoming) {
   const have = new Map(notes.map((n) => [n.id, n]));
   let added = 0;
@@ -363,8 +458,9 @@ function merge(incoming) {
     const n = clean(raw);
     if (!n) continue;
     const old = have.get(n.id);
-    if (old) { if (n.done) old.done = true; continue; }
+    if (old) { take(old, n); continue; }
     removed.delete(n.id); // opened on purpose: it comes back
+    revived.add(n.id);
     notes.push(n);
     have.set(n.id, n);
     added++;
@@ -390,11 +486,12 @@ function apply(doc) {
   if (doc.film !== film && !confirm(t("otherFilm", { name: String(doc.film).slice(0, 200) }))) return;
   if (typeof doc.start === "string" && /^\d\d:\d\d:\d\d:\d\d$/.test(doc.start)) $("startTc").value = doc.start;
   if ([24, 25, 30].includes(doc.fps)) $("fps").value = String(doc.fps);
-  const n = merge(doc.notes);
+  const count = () => notes.filter((x) => x.done).length, before = count();
+  const n = merge(doc.notes), done = count() - before;
   keep();
   list();
   update();
-  say(t("loaded", { n }));
+  say(!n && done > 0 ? t("nowDone", { n: done }) : t("loaded", { n }));
 }
 async function send() {
   if (draft()) return say(t("addFirst"));
@@ -417,20 +514,21 @@ async function loadVideo(file) {
   audio.pause();
   audio.removeAttribute("src");
   audioURL = "";
-  video.muted = false;
+  sound();
   videoURL = URL.createObjectURL(file);
   film = file.name.slice(0, 200);
   // Kept by size: a phone may rename the file, a new cut changes its size.
   key = "video:" + file.size;
   notes = [];
   removed = new Set();
+  revived = new Set();
   video.src = videoURL;
   $("film").textContent = film;
   // A prepared video says where it starts: «name_TC01-00-00-00_25fps.mp4».
   const m = film.match(/_TC(\d\d)-(\d\d)-(\d\d)-(\d\d)_(24|25|30)fps/i);
   if (m) { $("startTc").value = m.slice(1, 5).join(":"); $("fps").value = m[5]; }
   else { $("startTc").value = store.get("tc:" + film) || "01:00:00:00"; $("fps").value = store.get("fps:" + film) || "25"; }
-  for (const id of ["work", "newAudio", "otherVideo"]) $(id).hidden = false;
+  for (const id of ["work", "newAudio", "otherVideo", "moreNotes"]) $(id).hidden = false;
   $("start").hidden = true;
   list();
   await keep(); // reads what was kept for this video
@@ -441,8 +539,9 @@ function loadAudio(file) {
   if (audioURL) URL.revokeObjectURL(audioURL);
   video.pause();
   audioURL = URL.createObjectURL(file);
+  useNew = true;
   audio.src = audioURL;
-  video.muted = true;
+  sound();
   say(t("audioOn", { name: file.name }));
 }
 
@@ -452,6 +551,7 @@ function words() {
   for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
   $("lang").textContent = lang === "it" ? "EN" : "IT";
   $("text").placeholder = t("write");
+  sound();
   list();
 }
 const picker = (input, use) => $(input).addEventListener("change", (e) => {
@@ -467,9 +567,17 @@ click("pickVideo", () => $("videoFile").click());
 click("otherVideo", () => $("videoFile").click());
 click("newAudio", () => $("audioFile").click());
 click("openNotes", () => $("notesFile").click());
+click("moreNotes", () => $("notesFile").click());
 click("send", send);
 click("lang", () => { lang = lang === "it" ? "en" : "it"; words(); });
 click("play", play);
+click("speed", () => speed({ 1: 1.5, 1.5: 2, 2: 0.5 }[video.playbackRate] || 1));
+click("sound", () => { muted = !muted; sound(); });
+click("which", () => { useNew = !useNew; sound(); });
+// An iPhone has no full screen for a part of a page: no button there.
+$("full").hidden = !document.fullscreenEnabled;
+// Out of the button: space and arrows keep working in full screen.
+click("full", (e) => { e.currentTarget.blur(); $("stage").requestFullscreen().catch(() => {}); });
 click("back", () => seek(video.currentTime - 5));
 click("fwd", () => seek(video.currentTime + 5));
 click("prevFrame", () => { video.pause(); seek(video.currentTime - 1 / fps()); });
@@ -477,6 +585,8 @@ click("nextFrame", () => { video.pause(); seek(video.currentTime + 1 / fps()); }
 click("draw", toggleDrawing);
 click("mic", talk);
 click("add", add);
+click("print", () => print());
+for (const id of ["who", "todo"]) $(id).addEventListener("change", list);
 click("clear", () => { if (drop()) throwAway(); });
 video.addEventListener("click", play);
 $("name").value = store.get("name") || "";

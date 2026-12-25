@@ -16,6 +16,7 @@
     <button id="lang" aria-label="Language">EN</button>
     <button id="newAudio" data-t="newAudio" hidden></button>
     <button id="otherVideo" data-t="otherVideo" hidden></button>
+    <button id="moreNotes" data-t="openNotes" hidden></button>
     <button id="send" class="primary" data-t="send" hidden></button>
   </span>
 </header>
@@ -46,6 +47,10 @@
       <button id="fwd" aria-label="+5 s">5↻</button>
       <button id="prevFrame" aria-label="-1 frame">◀</button>
       <button id="nextFrame" aria-label="+1 frame">▶▏</button>
+      <button id="speed" aria-label="Speed">1×</button>
+      <button id="sound" aria-label="Sound" aria-pressed="false">🔊</button>
+      <button id="full" aria-label="Full screen" hidden>⛶</button>
+      <button id="which" hidden></button>
       <span id="clock" class="dim"></span>
       <details id="settings">
         <summary data-t="timecode"></summary>
@@ -68,6 +73,11 @@
   </div>
   <aside>
     <h2 id="count"></h2>
+    <div id="filters" hidden>
+      <select id="who"></select>
+      <label><input type="checkbox" id="todo"> <span data-t="todo"></span></label>
+      <button id="print" data-t="print"></button>
+    </div>
     <ol id="list"></ol>
   </aside>
 </main>
